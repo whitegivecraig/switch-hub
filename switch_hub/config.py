@@ -110,3 +110,38 @@ def get_proxy_url() -> str | None:
         if val:
             return val
     return None
+
+
+def translate_workdir(workdir: str | None) -> str | None:
+    """Map host workdir paths to sandbox paths via SWITCH_WORKDIR_MAP (e.g. 'd:\\switch=C:\\switch;D:\\=C:\\host_d')."""
+    if not workdir or not str(workdir).strip():
+        return workdir
+    raw_map = os.environ.get("SWITCH_WORKDIR_MAP", "").strip()
+    if not raw_map:
+        return workdir
+
+    norm_in = os.path.normpath(str(workdir).strip())
+    norm_in_low = norm_in.lower()
+
+    mappings: list[tuple[str, str]] = []
+    for pair in raw_map.split(";"):
+        pair = pair.strip()
+        if "=" not in pair:
+            continue
+        src, dst = pair.split("=", 1)
+        src_norm = os.path.normpath(src.strip())
+        dst_norm = os.path.normpath(dst.strip())
+        if src_norm and dst_norm:
+            mappings.append((src_norm, dst_norm))
+
+    # Match longest source prefix first so specific subpaths override drive roots
+    mappings.sort(key=lambda item: len(item[0]), reverse=True)
+    for src_norm, dst_norm in mappings:
+        src_low = src_norm.lower()
+        if norm_in_low == src_low:
+            return dst_norm
+        prefix = src_low if src_low.endswith(("\\", "/")) else src_low + os.sep
+        if norm_in_low.startswith(prefix):
+            rel = norm_in[len(prefix):].lstrip("\\/")
+            return os.path.join(dst_norm, rel) if rel else dst_norm
+    return workdir

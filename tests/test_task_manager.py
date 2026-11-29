@@ -92,3 +92,27 @@ def test_task_manager_wait_for_unblocks_on_early_cancel(monkeypatch, tmp_path: P
     assert not th.is_alive(), "wait_for() hung instead of waking up on early-cancelled task"
     assert wait_result["elapsed"] < 1.5
     assert wait_result["task"]["status"] == "cancelled"
+
+
+def test_translate_workdir_and_submit_mapping(monkeypatch, tmp_path: Path):
+    from switch_hub.config import translate_workdir
+
+    monkeypatch.setenv("SWITCH_WORKDIR_MAP", r"d:\switch=C:\switch;D:\=C:\host_d")
+    assert translate_workdir(r"D:\switch\tests") == r"C:\switch\tests"
+    assert translate_workdir(r"D:\projects\my-app") == r"C:\host_d\projects\my-app"
+    assert translate_workdir(r"C:\already\in\sandbox") == r"C:\already\in\sandbox"
+    assert translate_workdir(None) is None
+
+    monkeypatch.setattr(tm, "TASKS_FILE", tmp_path / "tasks.json")
+    seen_workdirs: list[str | None] = []
+    monkeypatch.setattr(
+        tm,
+        "run_magpie_subagent",
+        lambda **kwargs: (seen_workdirs.append(kwargs.get("workdir")), {"ok": True, "output": "ok"})[1],
+    )
+    mgr = tm.TaskManager(max_workers=1)
+    rec = mgr.submit(prompt="check", target="openrouter", backend="magpie", workdir=r"D:\projects\demo")
+    assert rec["workdir"] == r"C:\host_d\projects\demo"
+    final = mgr.wait_for(rec["id"], timeout=5.0)
+    assert final is not None and final["status"] == "completed"
+    assert seen_workdirs == [r"C:\host_d\projects\demo"]

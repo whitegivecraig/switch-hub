@@ -65,6 +65,8 @@ SWITCH_HUB_TOKEN=your_strong_random_token_here
 
 # 若需从局域网或 Windows Sandbox NAT 访问，填写额外允许的 Host/Origin（逗号分隔）
 SWITCH_ALLOWED_HOSTS=
+# 宿主机到沙盒的 workdir 路径自动映射（分号分隔，如 d:\switch=C:\switch;D:\=C:\host_d）
+SWITCH_WORKDIR_MAP=
 
 # Computer Use 默认视觉模型与截图策略
 SWITCH_CU_VISION_MODEL=

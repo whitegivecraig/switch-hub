@@ -5,6 +5,10 @@ set "PYTHONPATH=C:\switch;C:\host_roaming\Python\Python312\site-packages"
 set "PYTHONUTF8=1"
 set "MAGPIE_CLI=C:\magpie\magpie-cli.exe"
 set "SWITCH_HUB_HOST=0.0.0.0"
+if "%SWITCH_WORKDIR_MAP%"=="" (
+    set "SWITCH_WORKDIR_MAP=d:\switch=C:\switch"
+    if exist "C:\host_d" set "SWITCH_WORKDIR_MAP=d:\switch=C:\switch;D:\=C:\host_d"
+)
 
 for %%D in (WorkBuddy Qoder com.qoder.app.stable com.qodercn.app.stable "Trae CN" Trae "TRAE SOLO CN" codearts "CodeBuddy CN" @deepseek-ai MiniMax kimi-desktop ZCode CherryStudio) do (
     if exist "C:\host_roaming\%%~D" if not exist "%APPDATA%\%%~D" (

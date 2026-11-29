@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .computer_use import run_computer_use_harness
-from .config import DEFAULT_MAX_CONCURRENCY, DEFAULT_MAX_STEPS, DEFAULT_TIMEOUT_SEC, TASKS_FILE, ensure_data_dirs
+from .config import DEFAULT_MAX_CONCURRENCY, DEFAULT_MAX_STEPS, DEFAULT_TIMEOUT_SEC, TASKS_FILE, ensure_data_dirs, translate_workdir
 from .harness_adapters import run_cli_harness, run_magpie_subagent
 
 
@@ -79,6 +79,7 @@ class TaskManager:
     ) -> dict[str, Any]:
         task_id = uuid.uuid4().hex[:10]
         now = time.time()
+        workdir = translate_workdir(workdir)
         record: dict[str, Any] = {
             "id": task_id,
             "status": "queued",
