@@ -148,8 +148,9 @@ python gui.py
 ### 方式 E：Windows Sandbox 隔离部署（可选）
 
 如需在 Windows Sandbox 中隔离运行桌面端 Computer Use：
-- 参考 [`sandbox/sandbox_boot.cmd`](sandbox/sandbox_boot.cmd) 在沙盒启动时自动映射宿主机应用目录、生成随机 `SWITCH_HUB_TOKEN`、将沙盒 NAT IP 写入 `SWITCH_ALLOWED_HOSTS` 并放行 `18765` 端口防火墙。
-- 宿主机可通过沙盒内生成的 `data/sandbox_info.json` 获取沙盒 IP 与临时 Token 进行远程调用。
+- 复制 [`sandbox/switch_sandbox.wsb.example`](sandbox/switch_sandbox.wsb.example) 为 `sandbox/switch_sandbox.wsb`，将 `<YourUser>` 等路径替换为本机实际路径即可双击启动。
+- 启动后 [`sandbox/sandbox_boot.cmd`](sandbox/sandbox_boot.cmd) 会自动映射宿主机应用目录、生成随机 `SWITCH_HUB_TOKEN`、将沙盒 NAT IP 写入 `SWITCH_ALLOWED_HOSTS`、放行 `18765` 端口并启动 SwitchHub GUI（支持按需激活与单独唤起桌面端登录）。
+- 宿主机可通过沙盒内生成的 `data/sandbox_info.json` 获取沙盒 IP 与临时 Token 进行远程调用；若挂载了额外工作目录（如 `D:\` -> `C:\host_d`），`SWITCH_WORKDIR_MAP` 会自动将宿主机路径转为沙盒路径。
 
 ---
 

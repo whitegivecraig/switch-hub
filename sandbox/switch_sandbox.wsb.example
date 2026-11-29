@@ -1,0 +1,59 @@
+<Configuration>
+  <VGpu>Enable</VGpu>
+  <Networking>Enable</Networking>
+  <AudioInput>Disable</AudioInput>
+  <VideoInput>Disable</VideoInput>
+  <ProtectedClient>Enable</ProtectedClient>
+  <PrinterRedirection>Disable</PrinterRedirection>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <MemoryInMB>4096</MemoryInMB>
+  <MappedFolders>
+    <!-- SwitchHub 仓库目录 -->
+    <MappedFolder>
+      <HostFolder>D:\switch</HostFolder>
+      <SandboxFolder>C:\switch</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+    <!-- 宿主机 Python 3.12 安装目录（将 <YourUser> 替换为你的 Windows 用户名） -->
+    <MappedFolder>
+      <HostFolder>C:\Users\<YourUser>\AppData\Local\Programs\Python\Python312</HostFolder>
+      <SandboxFolder>C:\Python312</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <!-- 宿主机桌面端 AI 应用安装目录（WorkBuddy / Trae / Qoder 等） -->
+    <MappedFolder>
+      <HostFolder>C:\Users\<YourUser>\AppData\Local\Programs</HostFolder>
+      <SandboxFolder>C:\Users\WDAGUtilityAccount\AppData\Local\Programs</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <!-- Magpie CLI 所在目录 -->
+    <MappedFolder>
+      <HostFolder>D:\magpie</HostFolder>
+      <SandboxFolder>C:\magpie</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <!-- Magpie 配置与登录态 -->
+    <MappedFolder>
+      <HostFolder>C:\Users\<YourUser>\.config\magpie</HostFolder>
+      <SandboxFolder>C:\Users\WDAGUtilityAccount\.config\magpie</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+    <!-- 宿主机桌面端 Roaming 配置目录（供 sandbox_boot.cmd 自动软链登录态） -->
+    <MappedFolder>
+      <HostFolder>C:\Users\<YourUser>\AppData\Roaming</HostFolder>
+      <SandboxFolder>C:\host_roaming</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+    <!-- 可选：一次性挂载整个工作盘 D:\ 到 C:\host_d，配合 SWITCH_WORKDIR_MAP 自动转换路径 -->
+    <!--
+    <MappedFolder>
+      <HostFolder>D:\</HostFolder>
+      <SandboxFolder>C:\host_d</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+    -->
+  </MappedFolders>
+  <LogonCommand>
+    <Command>cmd.exe /c start "SwitchHub Sandbox" C:\switch\sandbox\sandbox_boot.cmd</Command>
+  </LogonCommand>
+</Configuration>
