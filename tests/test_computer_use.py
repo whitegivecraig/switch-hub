@@ -212,3 +212,43 @@ def test_computer_use_aborts_click_on_foreground_mismatch(monkeypatch, tmp_path:
     assert res["ok"] is False
     assert res["needs_human"] is True
     assert "前台窗口校验失败" in res["output"]
+
+
+def test_harness_enable_disable_and_single_launch(monkeypatch, tmp_path: Path):
+    import pytest
+
+    monkeypatch.setattr(cu, "HARNESS_CONFIG_FILE", tmp_path / "harness_config.json")
+    fake_exe = tmp_path / "WorkBuddy.exe"
+    fake_exe.write_text("exe", encoding="utf-8")
+    monkeypatch.setitem(
+        cu.DESKTOP_APP_SPECS,
+        "workbuddy",
+        {
+            "exe": fake_exe,
+            "title_hints": ["workbuddy"],
+            "proc_hints": ["workbuddy.exe"],
+            "desc": "WorkBuddy",
+        },
+    )
+    monkeypatch.setattr(cu, "_find_app_window", lambda *a, **k: None)
+
+    assert cu.is_harness_enabled("workbuddy") is True
+    cu.set_harness_enabled("workbuddy", False)
+    assert cu.is_harness_enabled("workbuddy") is False
+
+    detected = {d["name"]: d for d in cu.detect_desktop_harnesses()}
+    assert detected["workbuddy"]["enabled"] is False
+
+    with pytest.raises(RuntimeError, match="禁用"):
+        cu.run_computer_use_harness("workbuddy", "hello")
+
+    cu.set_harness_enabled("workbuddy", True)
+    assert cu.is_harness_enabled("workbuddy") is True
+
+    launched = []
+    monkeypatch.setattr(cu.subprocess, "Popen", lambda cmd, cwd=None: launched.append((cmd, cwd)))
+    out = cu.launch_desktop_harness("workbuddy")
+    assert out["ok"] is True
+    assert out["status"] == "launched"
+    assert len(launched) == 1
+    assert launched[0][0] == [str(fake_exe)]

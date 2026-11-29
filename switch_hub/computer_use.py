@@ -37,6 +37,7 @@ from .config import DATA_DIR, ensure_data_dirs
 from .magpie_client import MagpieClient
 
 CU_SCREENSHOTS_DIR = DATA_DIR / "cu_screenshots"
+HARNESS_CONFIG_FILE = DATA_DIR / "harness_config.json"
 DEFAULT_CU_VISION_MODEL = os.environ.get(
     "SWITCH_CU_VISION_MODEL", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
 )
@@ -189,8 +190,38 @@ def _find_exe_in_folder(expected: Path) -> Path | None:
     return None
 
 
+def _load_disabled_harnesses() -> set[str]:
+    if not HARNESS_CONFIG_FILE.exists():
+        return set()
+    try:
+        data = json.loads(HARNESS_CONFIG_FILE.read_text(encoding="utf-8"))
+        items = data.get("disabled_harnesses") or []
+        return {str(x).strip().lower() for x in items if str(x).strip()}
+    except Exception:
+        return set()
+
+
+def is_harness_enabled(app_name: str) -> bool:
+    return app_name.lower().strip() not in _load_disabled_harnesses()
+
+
+def set_harness_enabled(app_name: str, enabled: bool) -> None:
+    ensure_data_dirs()
+    key = app_name.lower().strip()
+    disabled = _load_disabled_harnesses()
+    if enabled:
+        disabled.discard(key)
+    else:
+        disabled.add(key)
+    HARNESS_CONFIG_FILE.write_text(
+        json.dumps({"disabled_harnesses": sorted(disabled)}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
 def detect_desktop_harnesses() -> list[dict[str, Any]]:
     """Detect installed GUI desktop AI harness applications."""
+    disabled = _load_disabled_harnesses()
     results = []
     for name, spec in DESKTOP_APP_SPECS.items():
         exe = _find_exe_in_folder(spec["exe"])
@@ -200,10 +231,28 @@ def detect_desktop_harnesses() -> list[dict[str, Any]]:
             "target": f"gui:{name}",
             "available": exe is not None,
             "running": hwnd is not None,
+            "enabled": name.lower() not in disabled,
             "exe": str(exe) if exe else None,
             "description": spec["desc"],
         })
     return results
+
+
+def launch_desktop_harness(app_name: str, workdir: str | None = None) -> dict[str, Any]:
+    """Launch (or bring to front) a single desktop harness app for manual login/setup."""
+    key = app_name.lower().strip()
+    spec = DESKTOP_APP_SPECS.get(key)
+    if not spec:
+        raise ValueError(f"Unsupported desktop harness '{app_name}'")
+    exe = _find_exe_in_folder(spec["exe"])
+    if not exe:
+        raise FileNotFoundError(f"Desktop harness '{app_name}' 未安装（预期路径: {spec['exe']}）。")
+    hwnd = _find_app_window(spec["title_hints"], spec["proc_hints"])
+    if hwnd:
+        _focus_window(hwnd, sleep_sec=0.2)
+        return {"ok": True, "name": key, "status": "focused", "exe": str(exe)}
+    subprocess.Popen([str(exe)], cwd=str(workdir or exe.parent))
+    return {"ok": True, "name": key, "status": "launched", "exe": str(exe)}
 
 
 def _get_proc_name_by_hwnd(hwnd: int) -> str:
@@ -642,6 +691,8 @@ def run_computer_use_harness(
     spec = DESKTOP_APP_SPECS.get(key)
     if not spec:
         raise ValueError(f"Unsupported desktop harness '{app_name}'. Supported: {', '.join(DESKTOP_APP_SPECS)}")
+    if not is_harness_enabled(key):
+        raise RuntimeError(f"桌面端 Harness 'gui:{key}' 当前已在 GUI 中禁用，请先在 SwitchHub GUI 中激活后再派发。")
 
     exe = _find_exe_in_folder(spec["exe"])
     if not exe:

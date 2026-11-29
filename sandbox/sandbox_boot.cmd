@@ -33,5 +33,9 @@ echo Token    : %SWITCH_HUB_TOKEN%
 echo ==================================================
 
 cd /d C:\switch
-C:\Python312\python.exe -m switch_hub.daemon
+if exist "C:\switch\gui.exe" (
+    "C:\switch\gui.exe"
+) else (
+    C:\Python312\python.exe C:\switch\gui.py
+)
 pause

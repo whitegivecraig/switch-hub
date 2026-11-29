@@ -45,8 +45,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .computer_use import detect_desktop_harnesses
-from .config import DATA_DIR, HUB_BASE_URL, HUB_HOST, HUB_PORT, SWITCH_DIR, ensure_data_dirs
+from .computer_use import detect_desktop_harnesses, launch_desktop_harness, set_harness_enabled
+from .config import DATA_DIR, HUB_BASE_URL, HUB_HOST, HUB_PORT, HUB_TOKEN, SWITCH_DIR, ensure_data_dirs
 from .daemon import _magpie, _tasks, app as daemon_app
 from .game_freestuff import check_all_free_games, claim_free_games, format_games_report
 from .harness_adapters import detect_cli_harnesses
@@ -367,9 +367,10 @@ class SwitchHubMainWindow(QMainWindow):
         # Tabs
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_overview_tab(), "总览与服务")
+        self.tabs.addTab(self._build_harnesses_manage_tab(), "桌面 Harness 激活")
         self.tabs.addTab(self._build_dispatch_tab(), "子代理派发")
         self.tabs.addTab(self._build_games_tab(), "免费游戏喜加一")
-        self.tabs.addTab(self._build_quotas_tab(), "额度与 Harness")
+        self.tabs.addTab(self._build_quotas_tab(), "额度与详情")
         root.addWidget(self.tabs, 1)
 
     def _make_card(self, title: str, initial: str = "—") -> tuple[QFrame, QLabel]:
@@ -421,6 +422,10 @@ class SwitchHubMainWindow(QMainWindow):
         btn_open_dir.setObjectName("secondary")
         btn_open_dir.clicked.connect(lambda: os.startfile(str(SWITCH_DIR)))
 
+        btn_copy_token = QPushButton("复制 API Token")
+        btn_copy_token.setObjectName("secondary")
+        btn_copy_token.clicked.connect(self._copy_hub_token)
+
         btn_clear_log = QPushButton("清空日志")
         btn_clear_log.setObjectName("secondary")
         btn_clear_log.clicked.connect(lambda: self.log_view.clear())
@@ -429,6 +434,7 @@ class SwitchHubMainWindow(QMainWindow):
         btn_row.addWidget(self.btn_stop)
         btn_row.addWidget(btn_refresh)
         btn_row.addWidget(btn_open_dir)
+        btn_row.addWidget(btn_copy_token)
         btn_row.addStretch(1)
         btn_row.addWidget(btn_clear_log)
         layout.addLayout(btn_row)
@@ -442,6 +448,51 @@ class SwitchHubMainWindow(QMainWindow):
         self.log_view.setFont(QFont("Consolas", 10))
         self.log_view.setMaximumBlockCount(1000)
         layout.addWidget(self.log_view, 1)
+        return tab
+
+    def _build_harnesses_manage_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+
+        tip = QLabel(
+            "说明：可按需勾选“激活”以允许调度对应桌面端 Harness，并单独点击“启动 / 登录”唤起指定客户端完成登录，避免一次性全部打开。"
+        )
+        tip.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
+
+        btn_row = QHBoxLayout()
+        btn_scan = QPushButton("刷新桌面端状态")
+        btn_scan.clicked.connect(self._refresh_harnesses)
+
+        btn_enable_all = QPushButton("全部激活")
+        btn_enable_all.setObjectName("secondary")
+        btn_enable_all.clicked.connect(lambda: self._set_all_harnesses_enabled(True))
+
+        btn_disable_all = QPushButton("全部禁用")
+        btn_disable_all.setObjectName("secondary")
+        btn_disable_all.clicked.connect(lambda: self._set_all_harnesses_enabled(False))
+
+        btn_row.addWidget(btn_scan)
+        btn_row.addWidget(btn_enable_all)
+        btn_row.addWidget(btn_disable_all)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+
+        self.harness_table = QTableWidget(0, 6)
+        self.harness_table.setHorizontalHeaderLabels(["激活", "目标", "应用说明", "安装状态", "运行状态", "操作"])
+        self.harness_table.setAlternatingRowColors(True)
+        self.harness_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.harness_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.harness_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.harness_table.setColumnWidth(0, 65)
+        self.harness_table.setColumnWidth(1, 165)
+        self.harness_table.setColumnWidth(3, 100)
+        self.harness_table.setColumnWidth(4, 100)
+        self.harness_table.setColumnWidth(5, 130)
+        layout.addWidget(self.harness_table, 1)
         return tab
 
     def _build_dispatch_tab(self) -> QWidget:
@@ -744,6 +795,73 @@ class SwitchHubMainWindow(QMainWindow):
             lambda: _magpie.fetch_live_accounts() if live else _magpie.read_cached_quotas(),
         )
 
+    def _copy_hub_token(self) -> None:
+        if not HUB_TOKEN:
+            QMessageBox.information(self, "提示", "当前未设置 SWITCH_HUB_TOKEN（HTTP API 将返回 401）。")
+            return
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(HUB_TOKEN)
+        self._append_log("[GUI] 已复制 SWITCH_HUB_TOKEN 到剪贴板。")
+
+    def _toggle_harness_enabled(self, app_name: str, state: int) -> None:
+        enabled = state == Qt.CheckState.Checked.value
+        set_harness_enabled(app_name, enabled)
+        self._append_log(f"[GUI] 桌面端 gui:{app_name} 已{'激活' if enabled else '禁用'}")
+        self._refresh_harnesses()
+
+    def _set_all_harnesses_enabled(self, enabled: bool) -> None:
+        for row in range(self.harness_table.rowCount()):
+            item = self.harness_table.item(row, 1)
+            if item:
+                name = item.text().removeprefix("gui:")
+                set_harness_enabled(name, enabled)
+        self._append_log(f"[GUI] 已{'全部激活' if enabled else '全部禁用'}桌面端 Harness")
+        self._refresh_harnesses()
+
+    def _launch_single_harness(self, app_name: str) -> None:
+        self._append_log(f"[GUI] 正在单独启动桌面端 gui:{app_name} 以便登录...")
+        self._run_bg(f"launch:{app_name}", lambda: launch_desktop_harness(app_name))
+
+    def _populate_harness_table(self, gui_list: list[dict[str, Any]]) -> None:
+        self.harness_table.setRowCount(len(gui_list))
+        for row, g in enumerate(gui_list):
+            name = str(g.get("name", ""))
+            available = bool(g.get("available"))
+            running = bool(g.get("running"))
+            enabled = bool(g.get("enabled", True))
+
+            chk_wrap = QWidget()
+            chk_lay = QHBoxLayout(chk_wrap)
+            chk_lay.setContentsMargins(0, 0, 0, 0)
+            chk_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            chk = QCheckBox()
+            chk.setChecked(enabled)
+            chk.stateChanged.connect(lambda st, n=name: self._toggle_harness_enabled(n, st))
+            chk_lay.addWidget(chk)
+            self.harness_table.setCellWidget(row, 0, chk_wrap)
+
+            self.harness_table.setItem(row, 1, QTableWidgetItem(str(g.get("target", f"gui:{name}"))))
+            self.harness_table.setItem(row, 2, QTableWidgetItem(str(g.get("description", ""))))
+
+            inst_item = QTableWidgetItem("已安装" if available else "未安装")
+            inst_item.setForeground(QColor("#34d399" if available else "#64748b"))
+            self.harness_table.setItem(row, 3, inst_item)
+
+            run_item = QTableWidgetItem("运行中" if running else "未启动")
+            run_item.setForeground(QColor("#38bdf8" if running else "#94a3b8"))
+            self.harness_table.setItem(row, 4, run_item)
+
+            btn_wrap = QWidget()
+            btn_lay = QHBoxLayout(btn_wrap)
+            btn_lay.setContentsMargins(6, 2, 6, 2)
+            btn = QPushButton("唤起/聚焦" if running else "启动 / 登录")
+            btn.setObjectName("secondary" if running else "success")
+            btn.setEnabled(available)
+            btn.clicked.connect(lambda _chk=False, n=name: self._launch_single_harness(n))
+            btn_lay.addWidget(btn)
+            self.harness_table.setCellWidget(row, 5, btn_wrap)
+
     def _pick_workdir(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "选择工作目录", self.workdir_input.text() or str(SWITCH_DIR))
         if folder:
@@ -861,11 +979,19 @@ class SwitchHubMainWindow(QMainWindow):
             tripped = list(tripped_map.keys()) if isinstance(tripped_map, dict) else []
             self.card_risk.setText("正常" if not tripped else f"熔断: {', '.join(tripped)}")
 
+        elif tag.startswith("launch:"):
+            app_name = tag.split(":", 1)[1]
+            st = (data or {}).get("status", "launched")
+            self._append_log(f"[GUI] gui:{app_name} -> {st}")
+            self._refresh_harnesses()
+
         elif tag == "harnesses":
+            gui_list = data.get("gui") or []
+            self._populate_harness_table(gui_list)
             current = self.target_combo.currentText()
             items: list[str] = []
-            for g in data.get("gui") or []:
-                if g.get("available"):
+            for g in gui_list:
+                if g.get("available") and g.get("enabled", True):
                     items.append(str(g.get("target")))
             for c in data.get("cli") or []:
                 if c.get("available"):
