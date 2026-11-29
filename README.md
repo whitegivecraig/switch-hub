@@ -1,6 +1,6 @@
 # SwitchHub — 跨 Harness 子代理派发中控（Computer Use + CLI + Magpie）· QBOT 操控 · Steam/Epic 喜加一
 
-本项目为 **SwitchHub 2.1**（每日签到已迁移至 Magpie 统一管理，SwitchHub 专注跨平台子代理编排、QBOT 远程控制与游戏喜加一）：
+本项目为 **SwitchHub 2.1**：
 
 1. **三模跨 Harness 子代理派发（内置风控防护）**：
    - **🖥️ Windows 原生 Computer Use（`gui:<app>`，无 CLI 桌面端首选，零反代风控）**：直接操控已安装的官方桌面端（`gui:workbuddy`、`gui:workbuddy-ai`、`gui:qoder`、`gui:qoder-cn`、`gui:trae`、`gui:trae-cn`、`gui:trae-solo-cn`、`gui:codearts`、`gui:codebuddy-cn`、`gui:deepseek-harness`、`gui:minimax-code`、`gui:kimi`、`gui:zcode`、`gui:cherry-studio`），使用 `mss` + `win32gui` + 视觉模型驱动真实官方客户端，不窃取/反代 Token，既防风控又保留各平台原生 Harness 能力。
