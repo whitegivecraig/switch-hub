@@ -728,6 +728,9 @@ def run_computer_use_harness(
         full_prompt = prompt if not workdir else f"[工作目录: {workdir}]\n{prompt}"
         consecutive_waits = 0
         consecutive_parse_errors = 0
+        prompt_submitted_step: int | None = None
+        last_click_xy: tuple[float, float] | None = None
+        same_click_streak = 0
 
         for step in range(1, max_steps + 1):
             if cancel_event and cancel_event.is_set():
@@ -778,8 +781,14 @@ def run_computer_use_harness(
             if on_progress:
                 on_progress(f"GUI Step {step}/{max_steps}: analyzing {key} window with {vmodel}...")
 
+            submit_status = (
+                f"ALREADY SUBMITTED at Step {prompt_submitted_step}. Do NOT click the input box or paste_text again unless the prompt clearly failed to appear; return 'wait' if generating or 'done' if finished."
+                if prompt_submitted_step is not None
+                else "NOT YET SUBMITTED."
+            )
             user_text = (
                 f"Target Desktop App: {spec['desc']} ({key})\n"
+                f"Prompt Status: {submit_status}\n"
                 f"Task to submit to this app:\n{full_prompt}\n\n"
                 f"Previous actions ({len(history_notes)}):\n"
                 + ("\n".join(history_notes[-6:]) if history_notes else "(none yet)")
@@ -801,7 +810,7 @@ def run_computer_use_harness(
                 temperature=0.1,
                 timeout=120.0,
                 reasoning_effort="low",
-                max_tokens=512,
+                max_tokens=1024,
             )
             raw_content = ((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             try:
@@ -869,10 +878,20 @@ def run_computer_use_harness(
                     nx = float(act.get("x", 500))
                     ny = float(act.get("y", 500))
                     dbl = bool(act.get("double", False))
+                    if last_click_xy and abs(nx - last_click_xy[0]) <= 20 and abs(ny - last_click_xy[1]) <= 20:
+                        same_click_streak += 1
+                    else:
+                        same_click_streak = 1
+                        last_click_xy = (nx, ny)
+                    if same_click_streak >= 3:
+                        history_notes.append(
+                            f"System Warning: repeated click near ({int(nx)}, {int(ny)}) {same_click_streak} times. Stop clicking the same spot; either paste_text, wait, scroll, or return done/need_human."
+                        )
                     _with_temp_focus(hwnd, lambda r: _click_norm(r, nx, ny, dbl), fallback_prev_hwnd=initial_prev_hwnd)
                     time.sleep(0.8)
                 elif atype == "paste_text":
                     consecutive_waits = 0
+                    same_click_streak = 0
                     text_to_paste = str(act.get("text") or full_prompt)
                     do_submit = bool(act.get("submit", True))
 
@@ -894,9 +913,11 @@ def run_computer_use_harness(
                                     pass
 
                     _with_temp_focus(hwnd, _do_paste, fallback_prev_hwnd=initial_prev_hwnd)
+                    prompt_submitted_step = step
                     time.sleep(4.0)
                 elif atype == "hotkey":
                     consecutive_waits = 0
+                    same_click_streak = 0
                     keys = act.get("keys") or []
                     if isinstance(keys, list) and keys:
                         str_keys = [str(k) for k in keys]
@@ -904,6 +925,7 @@ def run_computer_use_harness(
                     time.sleep(0.8)
                 elif atype == "scroll":
                     consecutive_waits = 0
+                    same_click_streak = 0
                     nx = float(act.get("x", 500))
                     ny = float(act.get("y", 500))
                     delta = int(act.get("delta", -360))
@@ -911,6 +933,7 @@ def run_computer_use_harness(
                     time.sleep(0.8)
                 elif atype == "wait":
                     consecutive_waits += 1
+                    same_click_streak = 0
                     base_secs = float(act.get("seconds", 8))
                     adaptive = min(20.0, max(base_secs, 5.0 + consecutive_waits * 3.0))
                     time.sleep(adaptive)

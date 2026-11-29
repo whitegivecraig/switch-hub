@@ -33,9 +33,9 @@ echo Token    : %SWITCH_HUB_TOKEN%
 echo ==================================================
 
 cd /d C:\switch
-if exist "C:\switch\gui.exe" (
-    "C:\switch\gui.exe"
-) else (
+if exist "C:\switch\gui.py" (
     C:\Python312\python.exe C:\switch\gui.py
+) else (
+    "C:\switch\gui.exe"
 )
 pause
