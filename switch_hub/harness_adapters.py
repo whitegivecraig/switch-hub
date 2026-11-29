@@ -268,9 +268,15 @@ def _execute_tool(
                 return f"Error: file not found: {target}"
             text = target.read_text(encoding="utf-8")
             old = args["target"]
-            if old not in text:
+            occurrences = text.count(old)
+            if occurrences == 0:
                 return "Error: target snippet not found in file."
-            new_text = text.replace(old, args["replacement"])
+            if occurrences > 1:
+                return (
+                    f"Error: target snippet matched {occurrences} times; "
+                    "provide more surrounding context for an exact unique match."
+                )
+            new_text = text.replace(old, args["replacement"], 1)
             target.write_text(new_text, encoding="utf-8")
             return f"OK: updated {target.relative_to(workdir.resolve())}"
 

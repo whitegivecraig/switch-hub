@@ -265,8 +265,12 @@ def _handle_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
     if name == "dispatch_parallel":
         want_wait = bool(args.get("wait", True))
+        raw_tasks = args.get("tasks") or []
+        wait_budget = max(
+            [int(t.get("timeout") or 360) for t in raw_tasks if isinstance(t, dict)] + [360]
+        ) + 30.0
         payload = {
-            "tasks": args.get("tasks") or [],
+            "tasks": raw_tasks,
             "workdir": args.get("workdir") or os.getcwd(),
             "wait": False,
             "source": "mcp-batch",
@@ -280,7 +284,7 @@ def _handle_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
             for item in items:
                 tid = item.get("id") if isinstance(item, dict) else None
                 if tid:
-                    final_tasks.append(_wait_daemon_task(tid, timeout=360.0).get("task") or item)
+                    final_tasks.append(_wait_daemon_task(tid, timeout=wait_budget).get("task") or item)
                 else:
                     final_tasks.append(item)
             return {"ok": True, "tasks": final_tasks}
@@ -300,7 +304,7 @@ def _handle_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 )
             )
         if want_wait:
-            return {"ok": True, "tasks": [_local_tasks.wait_for(r["id"], timeout=360.0) for r in submitted]}
+            return {"ok": True, "tasks": [_local_tasks.wait_for(r["id"], timeout=wait_budget) for r in submitted]}
         return {"ok": True, "tasks": submitted}
 
     if name == "get_task_status":

@@ -53,6 +53,14 @@ def test_daemon_tasks_validation_batch_and_auth(monkeypatch, tmp_path: Path):
     r_limit = client.get("/api/tasks?limit=abc", headers=auth_headers)
     assert r_limit.status_code == 400
 
+    # Non-positive max_steps / timeout -> 400
+    r_neg = client.post(
+        "/api/tasks",
+        json={"target": "openrouter", "prompt": "hi", "max_steps": 0, "timeout": -5},
+        headers=auth_headers,
+    )
+    assert r_neg.status_code == 400
+
     # Batch task infers backend from target prefix (gui:workbuddy -> gui)
     r_batch = client.post(
         "/api/tasks/batch",

@@ -605,6 +605,26 @@ function selectTask(id) {
   loadTasks();
 }
 
+let _shotObjectUrl = null;
+async function loadAuthenticatedScreenshot(shotFile) {
+  const img = document.getElementById('det-shot');
+  const token = (localStorage.getItem('switch_hub_token') || '').trim();
+  const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+  try {
+    const res = await fetch(`/api/screenshots/${encodeURIComponent(shotFile)}?t=${Date.now()}`, { headers });
+    if (!res.ok) {
+      img.removeAttribute('src');
+      return;
+    }
+    const blob = await res.blob();
+    if (_shotObjectUrl) URL.revokeObjectURL(_shotObjectUrl);
+    _shotObjectUrl = URL.createObjectURL(blob);
+    img.src = _shotObjectUrl;
+  } catch (e) {
+    img.removeAttribute('src');
+  }
+}
+
 function renderTaskDetail(t) {
   document.getElementById('task-detail').style.display = 'block';
   document.getElementById('det-id').textContent = '#' + t.id;
@@ -629,7 +649,7 @@ function renderTaskDetail(t) {
   const sw = document.getElementById('det-shot-wrap');
   if (shotFile) {
     sw.style.display = 'block';
-    document.getElementById('det-shot').src = `/api/screenshots/${encodeURIComponent(shotFile)}?t=${Date.now()}`;
+    loadAuthenticatedScreenshot(shotFile);
   } else {
     sw.style.display = 'none';
   }

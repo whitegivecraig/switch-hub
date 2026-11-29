@@ -15,6 +15,30 @@ if getattr(sys, "frozen", False):
 else:
     SWITCH_DIR = Path(__file__).resolve().parent.parent
 WORKSPACE_ROOT = SWITCH_DIR.parent
+
+
+def _load_dotenv(env_path: Path) -> None:
+    """Load simple KEY=VALUE pairs from .env without overriding existing os.environ."""
+    if not env_path.is_file():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                val = val[1:-1]
+            if key:
+                os.environ.setdefault(key, val)
+    except Exception:
+        pass
+
+
+_load_dotenv(SWITCH_DIR / ".env")
+
 DATA_DIR = SWITCH_DIR / "data"
 TASKS_FILE = DATA_DIR / "tasks.json"
 GAMES_STATE_FILE = DATA_DIR / "games_state.json"

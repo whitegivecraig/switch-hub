@@ -5,7 +5,7 @@
     "default": "http://127.0.0.1:18765"
   },
   "hub_token": {
-    "description": "可选鉴权 Token（与 SWITCH_HUB_TOKEN 一致，留空表示本机免鉴权）",
+    "description": "HTTP 鉴权 Token（必须与 SWITCH_HUB_TOKEN 一致，未配置时中控会返回 401）",
     "type": "string",
     "default": ""
   },

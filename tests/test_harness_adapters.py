@@ -68,6 +68,25 @@ def test_execute_tool_write_and_edit(tmp_path: Path):
     assert e_res.startswith("OK:")
     assert (tmp_path / "a" / "b.txt").read_text(encoding="utf-8") == "alpha gamma"
 
+    # Ambiguous multi-match should be rejected cleanly
+    ha._execute_tool(
+        "write_file",
+        {"path": "a/dup.txt", "content": "foo\nbar\nfoo\n"},
+        tmp_path,
+        allow_write=True,
+        allow_exec=False,
+    )
+    dup_res = ha._execute_tool(
+        "edit_file",
+        {"path": "a/dup.txt", "target": "foo", "replacement": "baz"},
+        tmp_path,
+        allow_write=True,
+        allow_exec=False,
+    )
+    assert dup_res.startswith("Error:")
+    assert "2 times" in dup_res
+    assert (tmp_path / "a" / "dup.txt").read_text(encoding="utf-8") == "foo\nbar\nfoo\n"
+
 
 def test_run_cli_harness_large_output_and_cancel(monkeypatch, tmp_path: Path):
     # Register a temporary python-based CLI harness to verify large pipe output does not deadlock

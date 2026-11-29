@@ -130,14 +130,20 @@ async def create_task(request: Request) -> JSONResponse:
     if not prompt:
         return JSONResponse({"ok": False, "error": "prompt is required"}, status_code=400)
 
-    try:
-        max_steps = int(body.get("max_steps") or 16)
-        req_timeout = int(body.get("timeout") or 300)
-    except (TypeError, ValueError):
-        return JSONResponse({"ok": False, "error": "max_steps and timeout must be integers"}, status_code=400)
-
     target = str(body.get("target") or "auto/auto")
     backend = str(body.get("backend") or ("gui" if target.startswith("gui:") else "cli" if target.startswith("cli:") else "magpie"))
+    try:
+        raw_steps = body.get("max_steps")
+        raw_timeout = body.get("timeout")
+        default_steps = 30 if backend == "gui" else 16
+        default_timeout = 360 if backend == "gui" else 300
+        max_steps = default_steps if raw_steps is None else int(raw_steps)
+        req_timeout = default_timeout if raw_timeout is None else int(raw_timeout)
+    except (TypeError, ValueError):
+        return JSONResponse({"ok": False, "error": "max_steps and timeout must be integers"}, status_code=400)
+    if max_steps < 1 or req_timeout < 1:
+        return JSONResponse({"ok": False, "error": "max_steps and timeout must be >= 1"}, status_code=400)
+
     wait = bool(body.get("wait") or request.query_params.get("wait") in ("1", "true"))
     rec = _tasks.submit(
         prompt=prompt,
@@ -175,19 +181,26 @@ async def create_batch_tasks(request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": "tasks list is required"}, status_code=400)
 
     try:
-        batch_timeout = float(body.get("timeout") or 300)
+        raw_batch_timeout = body.get("timeout")
+        batch_timeout = 300.0 if raw_batch_timeout is None else float(raw_batch_timeout)
     except (TypeError, ValueError):
         return JSONResponse({"ok": False, "error": "timeout must be a number"}, status_code=400)
+    if batch_timeout < 1:
+        return JSONResponse({"ok": False, "error": "timeout must be >= 1"}, status_code=400)
 
     parsed_items: list[dict[str, Any]] = []
     for idx, item in enumerate(items):
         if not isinstance(item, dict) or not str(item.get("prompt") or "").strip():
             return JSONResponse({"ok": False, "error": f"tasks[{idx}].prompt is required"}, status_code=400)
         try:
-            item_steps = int(item.get("max_steps") or 16)
-            item_timeout = int(item.get("timeout") or batch_timeout)
+            raw_item_steps = item.get("max_steps")
+            raw_item_timeout = item.get("timeout")
+            item_steps = 16 if raw_item_steps is None else int(raw_item_steps)
+            item_timeout = int(batch_timeout) if raw_item_timeout is None else int(raw_item_timeout)
         except (TypeError, ValueError):
             return JSONResponse({"ok": False, "error": f"tasks[{idx}] max_steps and timeout must be integers"}, status_code=400)
+        if item_steps < 1 or item_timeout < 1:
+            return JSONResponse({"ok": False, "error": f"tasks[{idx}] max_steps and timeout must be >= 1"}, status_code=400)
         parsed_items.append({**item, "_max_steps": item_steps, "_timeout": item_timeout})
 
     wait = bool(body.get("wait", True))

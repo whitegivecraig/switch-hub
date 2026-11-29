@@ -83,9 +83,11 @@ python switchctl.py claim --store all
 
 - `SWITCH_HUB_HOST`：监听地址，默认 `127.0.0.1`
 - `SWITCH_HUB_PORT`：监听端口，默认 `18765`
-- `SWITCH_HUB_TOKEN`：可选 HTTP Bearer 鉴权密钥（留空表示本机免鉴权）
+- `SWITCH_HUB_TOKEN`：HTTP Bearer 鉴权密钥（**必填**，未配置时 API 默认 Fail-Closed 返回 401；支持 `.env` 自动加载，`start_hub.bat` 未设置时会自动生成临时密钥）
+- `SWITCH_ALLOWED_HOSTS`：额外允许访问的 Host / Origin 白名单（逗号分隔，如 Windows Sandbox NAT IP）
 - `SWITCH_CU_VISION_MODEL`：Computer Use 默认视觉模型
-- `SWITCH_SUBAGENT_TIMEOUT` / `SWITCH_SUBAGENT_MAX_STEPS` / `SWITCH_MAX_CONCURRENCY`：默认超时（300s）、最大步数（16）与并发数（4）
+- `SWITCH_SAVE_CU_SCREENSHOTS`：是否将 Computer Use 截图落盘（`1`/`true` 开启，默认关闭以保护隐私）
+- `SWITCH_SUBAGENT_TIMEOUT` / `SWITCH_SUBAGENT_MAX_STEPS` / `SWITCH_MAX_CONCURRENCY`：默认超时（600s）、最大步数（16）与并发数（4）
 - `MAGPIE_CLI` / `MAGPIE_CONFIG_DIR` / `MAGPIE_GATEWAY_URL`：Magpie CLI 与网关路径覆盖
 
 ---
