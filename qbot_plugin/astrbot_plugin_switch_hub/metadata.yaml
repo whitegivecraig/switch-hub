@@ -1,0 +1,6 @@
+name: astrbot_plugin_switch_hub
+display_name: SwitchHub 跨平台子代理 & 喜加一中控
+desc: 通过 QQ 操控本地 SwitchHub：支持 Computer Use 桌面端派发（无风控）、CLI/Magpie 跨 Harness 派发子代理、查询各平台额度、查询并领取 Steam & Epic 免费游戏。
+version: v2.1.0
+author: switch-hub
+repo: local

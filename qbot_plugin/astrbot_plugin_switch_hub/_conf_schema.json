@@ -1,0 +1,27 @@
+{
+  "hub_url": {
+    "description": "SwitchHub 本地 HTTP 守护服务地址",
+    "type": "string",
+    "default": "http://127.0.0.1:18765"
+  },
+  "hub_token": {
+    "description": "可选鉴权 Token（与 SWITCH_HUB_TOKEN 一致，留空表示本机免鉴权）",
+    "type": "string",
+    "default": ""
+  },
+  "default_workdir": {
+    "description": "子代理默认工作目录（留空则使用中控默认目录）",
+    "type": "string",
+    "default": ""
+  },
+  "admin_qqs": {
+    "description": "允许执行子代理派发与领取操作的 QQ 号白名单（逗号分隔，留空则不限制）",
+    "type": "string",
+    "default": ""
+  },
+  "allow_write_from_qq": {
+    "description": "是否允许通过 QQ 派发的子代理修改工作区文件（默认关闭，仅只读分析更安全）",
+    "type": "bool",
+    "default": false
+  }
+}

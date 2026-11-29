@@ -1,0 +1,27 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+build/
+dist/
+*.spec
+gui.exe
+
+# Runtime state & logs
+data/browser_profile/
+data/cu_screenshots/
+data/tasks.json
+data/games_state.json
+checkin.log
+
+# Local secrets / accounts
+accounts/
+.env
+.env.*
+!.env.example
+
+# Local agent/IDE metadata
+.agent-kernel/
+
+# Archived legacy check-in tools (contain nested git repos & logs)
+legacy/
