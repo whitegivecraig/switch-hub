@@ -366,11 +366,21 @@ function quickSelectTarget(target) {
   toast('已选择目标: ' + target);
 }
 
+let _tokenPrompted = false;
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...opts,
-  });
+  const token = (localStorage.getItem('switch_hub_token') || '').trim();
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  let res = await fetch(path, { ...opts, headers });
+  if (res.status === 401 && !_tokenPrompted) {
+    _tokenPrompted = true;
+    const entered = (window.prompt('请输入 SWITCH_HUB_TOKEN 进行鉴权：', token) || '').trim();
+    if (entered) {
+      localStorage.setItem('switch_hub_token', entered);
+      headers['Authorization'] = `Bearer ${entered}`;
+      res = await fetch(path, { ...opts, headers });
+    }
+  }
   return await res.json();
 }
 
@@ -418,12 +428,19 @@ async function loadHarnesses() {
   sel.appendChild(ogCli);
 
   const ogMg = document.createElement('optgroup');
-  ogMg.label = '🌐 Magpie API 平台';
+  ogMg.label = '🌐 Magpie API 平台 / 具体模型';
   (res.magpie_platforms || []).forEach(p => {
+    const qTag = p.has_quota === true ? ' [有额度]' : (p.has_quota === false ? ' [无额度/异常]' : '');
     const o = document.createElement('option');
     o.value = p.platform;
-    o.textContent = `${p.platform} (${p.model_count} 模型)`;
+    o.textContent = `${p.platform} (${p.model_count} 模型)${qTag}${p.quota_summary ? ' · ' + p.quota_summary : ''}`;
     ogMg.appendChild(o);
+    (p.models || p.sample_models || []).forEach(mid => {
+      const mo = document.createElement('option');
+      mo.value = mid;
+      mo.textContent = `  └ ${mid}${qTag}`;
+      ogMg.appendChild(mo);
+    });
   });
   sel.appendChild(ogMg);
   if (prev) sel.value = prev;
@@ -454,16 +471,28 @@ async function loadHarnesses() {
     </div>
   `).join('');
 
-  document.getElementById('grid-magpie').innerHTML = (res.magpie_platforms || []).map(p => `
-    <div class="mini-card">
-      <div class="title">
-        <span>${p.platform}</span>
-        <span class="badge b-running">${p.model_count} 模型</span>
+  document.getElementById('grid-magpie').innerHTML = (res.magpie_platforms || []).map((p, idx) => {
+    const qBadge = p.has_quota === true
+      ? '<span class="badge b-completed">有额度</span>'
+      : (p.has_quota === false ? '<span class="badge b-failed">无额度</span>' : '<span class="badge b-running">额度未知</span>');
+    const models = p.models || p.sample_models || [];
+    const selId = `mg-model-sel-${idx}`;
+    const modelOpts = models.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+    return `
+      <div class="mini-card">
+        <div class="title">
+          <span>${escapeHtml(p.platform)}</span>
+          <span>${qBadge} <span class="badge b-running">${p.model_count} 模型</span></span>
+        </div>
+        <div class="sub">${escapeHtml(p.quota_summary || 'Magpie 路由平台')}</div>
+        ${models.length ? `<select id="${selId}" style="margin-top:6px;font-size:12px;padding:4px 6px;">${modelOpts}</select>` : ''}
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <button class="btn btn-ghost btn-sm" onclick="quickSelectTarget('${escapeHtml(p.platform)}')">自动选模型</button>
+          ${models.length ? `<button class="btn btn-ghost btn-sm" onclick="quickSelectTarget(document.getElementById('${selId}').value)">选择此模型</button>` : ''}
+        </div>
       </div>
-      <div class="sub">${p.quota_summary || 'Magpie 路由平台'}</div>
-      <button class="btn btn-ghost btn-sm" style="margin-top:6px;" onclick="quickSelectTarget('${p.platform}')">选择此平台</button>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 }
 
 async function loadWorkdirs() {
@@ -557,10 +586,10 @@ async function loadTasks() {
   }
   if (!selectedTaskId) selectedTaskId = tasks[0].id;
   box.innerHTML = tasks.map(t => `
-    <div class="task-item ${t.id === selectedTaskId ? 'selected' : ''}" onclick="selectTask('${t.id}')">
+    <div class="task-item ${t.id === selectedTaskId ? 'selected' : ''}" onclick="selectTask('${escapeHtml(t.id)}')">
       <div class="task-top">
-        <span><strong>${t.id}</strong> · <code>${t.target}</code></span>
-        <span class="badge b-${t.status}">${t.status}</span>
+        <span><strong>${escapeHtml(t.id)}</strong> · <code>${escapeHtml(t.target || '')}</code></span>
+        <span class="badge b-${escapeHtml(t.status || '')}">${escapeHtml(t.status || '')}</span>
       </div>
       <div class="task-prompt">${escapeHtml(t.prompt || '')}</div>
       <div style="font-size:11px;color:var(--muted);margin-top:3px;">${escapeHtml(t.progress || '')}</div>

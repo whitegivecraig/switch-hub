@@ -27,7 +27,10 @@ import win32clipboard
 import win32con
 import win32gui
 import win32process
-import win32ui
+try:
+    import win32ui
+except ImportError:
+    win32ui = None  # type: ignore[assignment]
 from PIL import Image
 
 from .config import DATA_DIR, ensure_data_dirs
@@ -42,6 +45,12 @@ DEFAULT_CU_VISION_MODEL = os.environ.get(
 _GUI_LOCK = threading.Lock()
 _DPI_INIT_DONE = False
 MAX_SCREENSHOT_FILES = int(os.environ.get("SWITCH_CU_MAX_SCREENSHOTS", "50"))
+SAVE_CU_SCREENSHOTS = os.environ.get("SWITCH_SAVE_CU_SCREENSHOTS", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 
 
 def _ensure_dpi_aware() -> None:
@@ -328,6 +337,8 @@ def _resize_and_encode_jpeg(img: Image.Image, max_width: int = 1024) -> tuple[by
 
 def _capture_window_printwindow(hwnd: int, rect: tuple[int, int, int, int], max_width: int = 1024) -> tuple[bytes, Image.Image] | None:
     """Capture an unfocused/occluded window via PrintWindow(PW_RENDERFULLCONTENT)."""
+    if win32ui is None:
+        return None
     left, top, right, bottom = rect
     width = max(100, right - left)
     height = max(100, bottom - top)
@@ -429,6 +440,25 @@ def _capture_window_jpeg(
         _unfocus_and_restore(hwnd, prev_hwnd)
 
 
+def _verify_foreground_target(hwnd: int) -> None:
+    """Verify foreground window (or its owning PID) matches target hwnd before sending GUI input."""
+    fg_hwnd = win32gui.GetForegroundWindow()
+    if not fg_hwnd:
+        raise RuntimeError(f"No foreground window active before GUI input (expected hwnd={hwnd})")
+    if fg_hwnd == hwnd:
+        return
+    try:
+        _, fg_pid = win32process.GetWindowThreadProcessId(fg_hwnd)
+        _, tgt_pid = win32process.GetWindowThreadProcessId(hwnd)
+    except Exception as exc:
+        raise RuntimeError(f"Failed to verify foreground window PID (expected hwnd={hwnd}, actual={fg_hwnd})") from exc
+    if not fg_pid or fg_pid != tgt_pid:
+        raise RuntimeError(
+            f"Foreground window mismatch before GUI input: expected pid={tgt_pid} (hwnd={hwnd}), "
+            f"got pid={fg_pid} (hwnd={fg_hwnd})"
+        )
+
+
 def _with_temp_focus(
     hwnd: int,
     action_fn: Callable[[tuple[int, int, int, int]], None],
@@ -440,6 +470,7 @@ def _with_temp_focus(
         prev_hwnd = fallback_prev_hwnd or 0
     rect = _focus_window(hwnd, sleep_sec=0.2)
     try:
+        _verify_foreground_target(hwnd)
         action_fn(rect)
         time.sleep(0.18)
     finally:
@@ -602,9 +633,10 @@ def run_computer_use_harness(
 ) -> dict[str, Any]:
     """Dispatch a task to a desktop AI harness via Vision-guided Windows Computer Use."""
     ensure_data_dirs()
-    CU_SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+    if SAVE_CU_SCREENSHOTS:
+        CU_SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+        _prune_old_screenshots(CU_SCREENSHOTS_DIR)
     _ensure_dpi_aware()
-    _prune_old_screenshots(CU_SCREENSHOTS_DIR)
 
     key = app_name.lower().strip()
     spec = DESKTOP_APP_SPECS.get(key)
@@ -619,7 +651,7 @@ def run_computer_use_harness(
     vmodel = client.resolve_model(vision_model or DEFAULT_CU_VISION_MODEL)
     started = time.time()
     history_notes: list[str] = []
-    screenshot_path = CU_SCREENSHOTS_DIR / f"{task_id or int(started)}_{key}.jpg"
+    screenshot_path = (CU_SCREENSHOTS_DIR / f"{task_id or int(started)}_{key}.jpg") if SAVE_CU_SCREENSHOTS else None
 
     with _GUI_LOCK:
         initial_prev_hwnd = win32gui.GetForegroundWindow()
@@ -656,19 +688,40 @@ def run_computer_use_harness(
                     "elapsed_sec": round(time.time() - started, 2),
                 }
             if time.time() - started > timeout:
-                return {
+                res: dict[str, Any] = {
                     "ok": False,
                     "backend": f"gui:{key}",
                     "output": f"Computer Use timed out after {timeout}s.",
-                    "screenshot": str(screenshot_path),
                     "elapsed_sec": round(time.time() - started, 2),
                 }
+                if screenshot_path is not None:
+                    res["screenshot"] = str(screenshot_path)
+                return res
+
+            if not win32gui.IsWindow(hwnd):
+                refound = None
+                for _ in range(10):
+                    refound = _find_app_window(spec["title_hints"], spec["proc_hints"])
+                    if refound:
+                        break
+                    time.sleep(0.8)
+                if not refound:
+                    return {
+                        "ok": False,
+                        "backend": f"gui:{key}",
+                        "output": f"目标窗口句柄失效且未能重新定位 {key} 主窗口。",
+                        "steps_used": step - 1,
+                        "actions": history_notes,
+                        "elapsed_sec": round(time.time() - started, 2),
+                    }
+                hwnd = refound
 
             rect = _ensure_window_unminimized(hwnd)
             jpg_bytes, img = _capture_window_jpeg(hwnd, rect, fallback_prev_hwnd=initial_prev_hwnd)
-            img.save(screenshot_path, format="JPEG", quality=85)
-            if on_screenshot:
-                on_screenshot(screenshot_path.name)
+            if screenshot_path is not None:
+                img.save(screenshot_path, format="JPEG", quality=85)
+                if on_screenshot:
+                    on_screenshot(screenshot_path.name)
             b64 = base64.b64encode(jpg_bytes).decode("ascii")
 
             if on_progress:
@@ -709,16 +762,18 @@ def run_computer_use_harness(
                 if on_progress:
                     on_progress(f"GUI Step {step}: JSON parse error ({consecutive_parse_errors}/2), retrying...")
                 if consecutive_parse_errors >= 2:
-                    return {
+                    res = {
                         "ok": False,
                         "backend": f"gui:{key}",
                         "vision_model": vmodel,
                         "output": f"视觉模型连续输出无效 JSON：{parse_exc}",
                         "steps_used": step,
                         "actions": history_notes,
-                        "screenshot": str(screenshot_path),
                         "elapsed_sec": round(time.time() - started, 2),
                     }
+                    if screenshot_path is not None:
+                        res["screenshot"] = str(screenshot_path)
+                    return res
                 time.sleep(1.0)
                 continue
             atype = str(act.get("action") or "").lower()
@@ -729,19 +784,21 @@ def run_computer_use_harness(
                 on_progress(f"GUI Step {step}: {atype} — {reason[:80]}")
 
             if atype == "done":
-                return {
+                res = {
                     "ok": True,
                     "backend": f"gui:{key}",
                     "vision_model": vmodel,
                     "output": str(act.get("summary") or "Completed in desktop app."),
                     "steps_used": step,
                     "actions": history_notes,
-                    "screenshot": str(screenshot_path),
                     "elapsed_sec": round(time.time() - started, 2),
                 }
+                if screenshot_path is not None:
+                    res["screenshot"] = str(screenshot_path)
+                return res
 
             if atype == "need_human":
-                return {
+                res = {
                     "ok": False,
                     "needs_human": True,
                     "backend": f"gui:{key}",
@@ -749,70 +806,89 @@ def run_computer_use_harness(
                     "output": f"需要人工介入：{reason}",
                     "steps_used": step,
                     "actions": history_notes,
-                    "screenshot": str(screenshot_path),
                     "elapsed_sec": round(time.time() - started, 2),
                 }
+                if screenshot_path is not None:
+                    res["screenshot"] = str(screenshot_path)
+                return res
 
-            if atype == "click":
-                consecutive_waits = 0
-                nx = float(act.get("x", 500))
-                ny = float(act.get("y", 500))
-                dbl = bool(act.get("double", False))
-                _with_temp_focus(hwnd, lambda r: _click_norm(r, nx, ny, dbl), fallback_prev_hwnd=initial_prev_hwnd)
-                time.sleep(0.8)
-            elif atype == "paste_text":
-                consecutive_waits = 0
-                text_to_paste = str(act.get("text") or full_prompt)
-                do_submit = bool(act.get("submit", True))
+            try:
+                if atype == "click":
+                    consecutive_waits = 0
+                    nx = float(act.get("x", 500))
+                    ny = float(act.get("y", 500))
+                    dbl = bool(act.get("double", False))
+                    _with_temp_focus(hwnd, lambda r: _click_norm(r, nx, ny, dbl), fallback_prev_hwnd=initial_prev_hwnd)
+                    time.sleep(0.8)
+                elif atype == "paste_text":
+                    consecutive_waits = 0
+                    text_to_paste = str(act.get("text") or full_prompt)
+                    do_submit = bool(act.get("submit", True))
 
-                def _do_paste(_r: tuple[int, int, int, int]) -> None:
-                    prev_clip = _get_clipboard_text()
-                    try:
-                        _set_clipboard_text(text_to_paste)
-                        time.sleep(0.15)
-                        _press_hotkey(["ctrl", "v"])
-                        time.sleep(0.35)
-                        if do_submit:
-                            _press_hotkey(["enter"])
-                    finally:
-                        if prev_clip is not None:
-                            try:
-                                time.sleep(0.1)
-                                _set_clipboard_text(prev_clip)
-                            except Exception:
-                                pass
+                    def _do_paste(_r: tuple[int, int, int, int]) -> None:
+                        prev_clip = _get_clipboard_text()
+                        try:
+                            _set_clipboard_text(text_to_paste)
+                            time.sleep(0.15)
+                            _press_hotkey(["ctrl", "v"])
+                            time.sleep(0.35)
+                            if do_submit:
+                                _press_hotkey(["enter"])
+                        finally:
+                            if prev_clip is not None:
+                                try:
+                                    time.sleep(0.1)
+                                    _set_clipboard_text(prev_clip)
+                                except Exception:
+                                    pass
 
-                _with_temp_focus(hwnd, _do_paste, fallback_prev_hwnd=initial_prev_hwnd)
-                time.sleep(4.0)
-            elif atype == "hotkey":
-                consecutive_waits = 0
-                keys = act.get("keys") or []
-                if isinstance(keys, list) and keys:
-                    str_keys = [str(k) for k in keys]
-                    _with_temp_focus(hwnd, lambda _r: _press_hotkey(str_keys), fallback_prev_hwnd=initial_prev_hwnd)
-                time.sleep(0.8)
-            elif atype == "scroll":
-                consecutive_waits = 0
-                nx = float(act.get("x", 500))
-                ny = float(act.get("y", 500))
-                delta = int(act.get("delta", -360))
-                _with_temp_focus(hwnd, lambda r: _scroll_norm(r, nx, ny, delta), fallback_prev_hwnd=initial_prev_hwnd)
-                time.sleep(0.8)
-            elif atype == "wait":
-                consecutive_waits += 1
-                base_secs = float(act.get("seconds", 8))
-                adaptive = min(20.0, max(base_secs, 5.0 + consecutive_waits * 3.0))
-                time.sleep(adaptive)
-            else:
-                time.sleep(1.5)
+                    _with_temp_focus(hwnd, _do_paste, fallback_prev_hwnd=initial_prev_hwnd)
+                    time.sleep(4.0)
+                elif atype == "hotkey":
+                    consecutive_waits = 0
+                    keys = act.get("keys") or []
+                    if isinstance(keys, list) and keys:
+                        str_keys = [str(k) for k in keys]
+                        _with_temp_focus(hwnd, lambda _r: _press_hotkey(str_keys), fallback_prev_hwnd=initial_prev_hwnd)
+                    time.sleep(0.8)
+                elif atype == "scroll":
+                    consecutive_waits = 0
+                    nx = float(act.get("x", 500))
+                    ny = float(act.get("y", 500))
+                    delta = int(act.get("delta", -360))
+                    _with_temp_focus(hwnd, lambda r: _scroll_norm(r, nx, ny, delta), fallback_prev_hwnd=initial_prev_hwnd)
+                    time.sleep(0.8)
+                elif atype == "wait":
+                    consecutive_waits += 1
+                    base_secs = float(act.get("seconds", 8))
+                    adaptive = min(20.0, max(base_secs, 5.0 + consecutive_waits * 3.0))
+                    time.sleep(adaptive)
+                else:
+                    time.sleep(1.5)
+            except RuntimeError as fg_exc:
+                res = {
+                    "ok": False,
+                    "needs_human": True,
+                    "backend": f"gui:{key}",
+                    "vision_model": vmodel,
+                    "output": f"前台窗口校验失败，已中止输入以防误触：{fg_exc}",
+                    "steps_used": step,
+                    "actions": history_notes,
+                    "elapsed_sec": round(time.time() - started, 2),
+                }
+                if screenshot_path is not None:
+                    res["screenshot"] = str(screenshot_path)
+                return res
 
-        return {
+        res = {
             "ok": False,
             "backend": f"gui:{key}",
             "vision_model": vmodel,
             "output": "已达到最大 GUI 步数，任务可能仍在桌面端继续执行，请查看最后截图或桌面应用窗口。",
             "steps_used": max_steps,
             "actions": history_notes,
-            "screenshot": str(screenshot_path),
             "elapsed_sec": round(time.time() - started, 2),
         }
+        if screenshot_path is not None:
+            res["screenshot"] = str(screenshot_path)
+        return res

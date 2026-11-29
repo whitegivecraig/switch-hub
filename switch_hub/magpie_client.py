@@ -92,8 +92,28 @@ class MagpieClient:
             ]
         return items
 
+    @staticmethod
+    def has_available_quota(acc: dict[str, Any] | None) -> bool | None:
+        """Return True if quota is available, False if exhausted/errored, or None if unknown."""
+        if not acc:
+            return None
+        if acc.get("error"):
+            return False
+        wins = acc.get("windows") or []
+        if wins:
+            rems = [w.get("remaining") for w in wins if w.get("remaining") is not None]
+            if rems:
+                return all(float(r) > 0 for r in rems)
+        bal = acc.get("balance")
+        if bal is not None:
+            s = str(bal).strip()
+            if s in ("0", "0.0", "0.00", "$0", "$0.00", "¥0", "¥0.00"):
+                return False
+            return True
+        return None
+
     def list_platforms(self) -> list[dict[str, Any]]:
-        """Group live gateway models by platform/provider prefix."""
+        """Group live gateway models by platform/provider prefix with quota availability."""
         models = self.list_models()
         grouped: dict[str, list[str]] = {}
         for m in models:
@@ -107,15 +127,18 @@ class MagpieClient:
         result = []
         for plat, mlist in sorted(grouped.items()):
             q = quotas.get(plat)
+            has_q = self.has_available_quota(q)
             result.append({
                 "platform": plat,
                 "model_count": len(mlist),
+                "models": mlist,
                 "sample_models": mlist[:5],
+                "has_quota": has_q,
                 "quota_summary": self._format_quota_brief(q) if q else None,
             })
         return result
 
-    def resolve_model(self, platform_or_model: str) -> str:
+    def resolve_model(self, platform_or_model: str, require_quota: bool = False) -> str:
         """Resolve a platform name (e.g. 'workbuddy', 'trae-cn', 'auto') or exact model ID."""
         raw = (platform_or_model or "auto/auto").strip()
         if "/" in raw:
@@ -140,6 +163,12 @@ class MagpieClient:
         plat = PLATFORM_ALIASES.get(raw.lower(), raw.lower())
         if plat == "auto":
             return "auto/auto"
+        if require_quota:
+            quotas = {q["agent"]: q for q in self.read_cached_quotas() if q.get("agent")}
+            if plat in quotas and self.has_available_quota(quotas[plat]) is False:
+                raise ValueError(
+                    f"平台 '{platform_or_model}' 当前无可用额度或账号异常（{self._format_quota_brief(quotas[plat])}）。"
+                )
         matches = self.list_models(prefix=plat)
         if not matches:
             raise ValueError(

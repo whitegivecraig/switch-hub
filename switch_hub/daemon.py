@@ -34,7 +34,12 @@ _magpie = MagpieClient()
 _tasks = TaskManager()
 
 
-_ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+_EXTRA_ALLOWED_HOSTS = {
+    h.strip().lower()
+    for h in os.environ.get("SWITCH_ALLOWED_HOSTS", "").split(",")
+    if h.strip()
+}
+_ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"} | _EXTRA_ALLOWED_HOSTS
 
 
 def _check_origin_and_host(request: Request) -> JSONResponse | None:
@@ -48,7 +53,7 @@ def _check_origin_and_host(request: Request) -> JSONResponse | None:
     if origin:
         parsed = urlparse(origin)
         origin_host = (parsed.hostname or "").lower()
-        if parsed.scheme not in ("http", "https") or origin_host not in {"127.0.0.1", "localhost", "::1"}:
+        if parsed.scheme not in ("http", "https") or origin_host not in _ALLOWED_HOSTS:
             return JSONResponse({"ok": False, "error": "Forbidden origin"}, status_code=403)
     return None
 
@@ -57,7 +62,10 @@ def _check_auth(request: Request) -> JSONResponse | None:
     if err := _check_origin_and_host(request):
         return err
     if not HUB_TOKEN:
-        return None
+        return JSONResponse(
+            {"ok": False, "error": "Unauthorized: SWITCH_HUB_TOKEN is not configured"},
+            status_code=401,
+        )
     auth = request.headers.get("authorization", "")
     token = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-hub-token", "").strip()
     if token != HUB_TOKEN:
@@ -368,6 +376,11 @@ def run_server(host: str = HUB_HOST, port: int = HUB_PORT) -> None:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if not HUB_TOKEN:
+        print(
+            "[SwitchHub WARNING] SWITCH_HUB_TOKEN is empty; all API endpoints will reject requests with 401 until configured.",
+            file=sys.stderr,
+        )
     uvicorn.run(app, host=host, port=port, log_level="info", log_config=None)
 
 

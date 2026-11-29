@@ -12,7 +12,10 @@ data/browser_profile/
 data/cu_screenshots/
 data/tasks.json
 data/games_state.json
+data/sandbox_info.json
 checkin.log
+debug.log
+sandbox/switch_sandbox.wsb
 
 # Local secrets / accounts
 accounts/

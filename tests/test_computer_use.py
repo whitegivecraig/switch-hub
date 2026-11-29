@@ -78,6 +78,7 @@ def _patch_cu_env(monkeypatch, tmp_path: Path, responses: list[str]):
     monkeypatch.setattr(cu, "_find_exe_in_folder", lambda _p: fake_exe)
     monkeypatch.setattr(cu, "_find_app_window", lambda _t, _p: 12345)
     monkeypatch.setattr(cu, "_ensure_window_unminimized", lambda _h: (0, 0, 800, 600))
+    monkeypatch.setattr(cu.win32gui, "IsWindow", lambda _h: True)
     monkeypatch.setattr(cu.win32gui, "GetForegroundWindow", lambda: 99999)
     monkeypatch.setattr(cu.time, "sleep", lambda _s: None)
 
@@ -151,3 +152,63 @@ def test_computer_use_respects_cancel_event(monkeypatch, tmp_path: Path):
     res = cu.run_computer_use_harness("workbuddy", "test", cancel_event=ev)
     assert res["ok"] is False
     assert res["cancelled"] is True
+
+
+def test_computer_use_screenshots_not_persisted_by_default(monkeypatch, tmp_path: Path):
+    _patch_cu_env(monkeypatch, tmp_path, ['{"action": "done", "summary": "ok"}'])
+    monkeypatch.setattr(cu, "SAVE_CU_SCREENSHOTS", False)
+    res = cu.run_computer_use_harness("workbuddy", "test prompt", max_steps=3)
+    assert res["ok"] is True
+    assert "screenshot" not in res
+    assert not (tmp_path / "shots").exists()
+
+    monkeypatch.setattr(cu, "SAVE_CU_SCREENSHOTS", True)
+    _patch_cu_env(monkeypatch, tmp_path, ['{"action": "done", "summary": "ok"}'])
+    res_saved = cu.run_computer_use_harness("workbuddy", "test prompt", max_steps=3, task_id="t123")
+    assert res_saved["ok"] is True
+    assert Path(res_saved["screenshot"]).exists()
+
+
+def test_with_temp_focus_aborts_on_foreground_pid_mismatch(monkeypatch):
+    monkeypatch.setattr(cu.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(cu, "_focus_window", lambda hwnd, sleep_sec=0.2: (0, 0, 800, 600))
+    monkeypatch.setattr(cu, "_unfocus_and_restore", lambda hwnd, prev: None)
+    monkeypatch.setattr(cu.win32gui, "GetForegroundWindow", lambda: 77777)
+    monkeypatch.setattr(
+        cu.win32process,
+        "GetWindowThreadProcessId",
+        lambda h: (1, 1001 if h == 12345 else 9999),
+    )
+
+    called = {"count": 0}
+    with pytest.raises(RuntimeError, match="Foreground window mismatch"):
+        cu._with_temp_focus(12345, lambda _r: called.__setitem__("count", called["count"] + 1))
+    assert called["count"] == 0
+
+    # Same PID (even if different child/sibling hwnd) is allowed
+    monkeypatch.setattr(
+        cu.win32process,
+        "GetWindowThreadProcessId",
+        lambda h: (1, 1001),
+    )
+    cu._with_temp_focus(12345, lambda _r: called.__setitem__("count", called["count"] + 1))
+    assert called["count"] == 1
+
+
+def test_computer_use_aborts_click_on_foreground_mismatch(monkeypatch, tmp_path: Path):
+    _patch_cu_env(
+        monkeypatch,
+        tmp_path,
+        ['{"action": "click", "x": 500, "y": 500, "reason": "click input"}'],
+    )
+    monkeypatch.setattr(cu, "_focus_window", lambda hwnd, sleep_sec=0.2: (0, 0, 800, 600))
+    monkeypatch.setattr(cu, "_unfocus_and_restore", lambda hwnd, prev: None)
+    monkeypatch.setattr(
+        cu.win32process,
+        "GetWindowThreadProcessId",
+        lambda h: (1, 1001 if h == 12345 else 9999),
+    )
+    res = cu.run_computer_use_harness("workbuddy", "test prompt", max_steps=3)
+    assert res["ok"] is False
+    assert res["needs_human"] is True
+    assert "前台窗口校验失败" in res["output"]
